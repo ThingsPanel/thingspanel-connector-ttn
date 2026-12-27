@@ -186,6 +186,7 @@ func (h *handler) snapshot() (map[string]map[string]any, map[string]string) {
 }
 
 func (h *handler) runTelemetry(ctx context.Context) {
+	go h.runLiveWorkers(ctx)
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -299,6 +300,9 @@ func groupSources(configs map[string]map[string]any) (map[string][]string, map[s
 	groups := map[string][]string{}
 	sources := map[string]map[string]any{}
 	for id, cfg := range configs {
+		if value(cfg, "transport") == "mqtt" {
+			continue
+		}
 		source := clone(cfg)
 		delete(source, "device_number")
 		remote := value(source, "remote_id")

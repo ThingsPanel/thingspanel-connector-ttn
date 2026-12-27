@@ -4,9 +4,9 @@ metadata:
   name: ttn
   displayName: "The Things Stack / TTN"
   connectorKey: ttn
-  version: "0.1.0"
+  version: "0.2.0"
 spec:
-  image: thingspanel/ttn-connector:0.1.0-arm64
+  image: thingspanel/ttn-connector:0.2.0-arm64
   httpPort: 9001
   healthCheckPath: /health
   mqttTopicPrefix: "plugin/ttn/"
