@@ -20,8 +20,8 @@ var ttsID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,35}$`)
 const streamLimit = 4 << 20
 
 func Schema() map[string]any {
-	return map[string]any{"type": "object", "required": []string{"source_id", "base_url", "application_id", "api_key", "device_ids"}, "properties": map[string]any{
-		"base_url": map[string]any{"type": "string", "title": "TTS HTTPS regional API root, e.g. https://eu1.cloud.thethings.network"}, "application_id": map[string]any{"type": "string", "title": "Application ID"}, "api_key": map[string]any{"type": "string", "format": "password", "title": "Application traffic-read API key"}, "device_ids": map[string]any{"type": "string", "title": "Comma-separated registered end-device IDs (max 32)"}}}
+	return map[string]any{"type": "object", "required": []string{"source_id", "application_id", "api_key", "device_ids"}, "properties": map[string]any{
+		"transport": map[string]any{"type": "string", "enum": []string{"storage", "mqtt"}, "default": "storage", "title": "Storage or live MQTT"}, "mqtt_endpoint": map[string]any{"type": "string", "title": "TLS MQTT hostname:port (e.g. eu1.cloud.thethings.network:8883)"}, "tenant_id": map[string]any{"type": "string", "title": "Tenant ID (TTN is ttn; blank for OSS)"}, "ca_pem": map[string]any{"type": "string", "title": "Optional additional MQTT trust root PEM"}, "base_url": map[string]any{"type": "string", "title": "TTS HTTPS regional API root, e.g. https://eu1.cloud.thethings.network"}, "application_id": map[string]any{"type": "string", "title": "Application ID"}, "api_key": map[string]any{"type": "string", "format": "password", "title": "Application traffic-read API key"}, "device_ids": map[string]any{"type": "string", "title": "Comma-separated registered end-device IDs (max 32)"}}}
 }
 
 type ttsConfig struct {
@@ -57,6 +57,21 @@ func config(cfg map[string]any) (ttsConfig, error) {
 	return c, nil
 }
 func Discover(_ context.Context, cfg map[string]any) ([]Device, error) {
+	mode := value(cfg, "transport")
+	if mode != "" && mode != "storage" && mode != "mqtt" {
+		return nil, errors.New("unknown transport")
+	}
+	if mode == "mqtt" {
+		c, e := parseLiveConfig(cfg)
+		if e != nil {
+			return nil, e
+		}
+		out := make([]Device, 0, len(c.ids))
+		for _, id := range c.ids {
+			out = append(out, Device{ID: id, Name: id, Description: "Configured TTS MQTT device (not registry discovery)"})
+		}
+		return out, nil
+	}
 	c, e := config(cfg)
 	if e != nil {
 		return nil, e
@@ -68,6 +83,9 @@ func Discover(_ context.Context, cfg map[string]any) ([]Device, error) {
 	return out, nil
 }
 func Collect(ctx context.Context, cfg map[string]any) (map[string]map[string]any, error) {
+	if mode := value(cfg, "transport"); mode != "" && mode != "storage" {
+		return nil, errors.New("storage collection only accepts storage transport")
+	}
 	c, e := config(cfg)
 	if e != nil {
 		return nil, e
