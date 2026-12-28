@@ -57,7 +57,11 @@ func config(cfg map[string]any) (ttsConfig, error) {
 	return c, nil
 }
 func Discover(_ context.Context, cfg map[string]any) ([]Device, error) {
-	if value(cfg, "transport") == "mqtt" {
+	mode := value(cfg, "transport")
+	if mode != "" && mode != "storage" && mode != "mqtt" {
+		return nil, errors.New("unknown transport")
+	}
+	if mode == "mqtt" {
 		c, e := parseLiveConfig(cfg)
 		if e != nil {
 			return nil, e

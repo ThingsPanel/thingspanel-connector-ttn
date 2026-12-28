@@ -141,6 +141,15 @@ func streamMQTT(ctx context.Context, c liveConfig, opts *mqtt.ClientOptions, emi
 	if !t.WaitTimeout(10*time.Second) || t.Error() != nil {
 		return errors.New("TTS MQTT subscribe failed")
 	}
+	if sub, ok := t.(*mqtt.SubscribeToken); ok {
+		for topic := range topics {
+			if granted, exists := sub.Result()[topic]; !exists || granted != 0 {
+				return errors.New("TTS MQTT subscription not granted")
+			}
+		}
+	} else {
+		return errors.New("TTS MQTT subscription not confirmed")
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

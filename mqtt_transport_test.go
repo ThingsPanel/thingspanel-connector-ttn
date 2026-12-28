@@ -63,7 +63,7 @@ func mqttString(s string) []byte {
 	copy(b[2:], s)
 	return b
 }
-func mqttFixture(t *testing.T, opts *mqtt.ClientOptions, topic, payload string, run func(context.Context, *mqtt.ClientOptions, func(string, map[string]any)) error) {
+func mqttFixture(t *testing.T, opts *mqtt.ClientOptions, topic, payload string, grant byte, run func(context.Context, *mqtt.ClientOptions, func(string, map[string]any)) error) {
 	t.Helper()
 	httpFixture := httptest.NewTLSServer(http.NotFoundHandler())
 	cert := httpFixture.TLS.Certificates[0]
@@ -108,8 +108,13 @@ func mqttFixture(t *testing.T, opts *mqtt.ClientOptions, topic, payload string, 
 			broker <- errors.New("unexpected topic subscription")
 			return
 		}
-		if e = writePacket(c, 0x90, []byte{p[0], p[1], 0}); e != nil {
+		if e = writePacket(c, 0x90, []byte{p[0], p[1], grant}); e != nil {
 			broker <- e
+			return
+		}
+		if grant == 0x80 {
+			broker <- nil
+			_, _, _ = readPacket(r)
 			return
 		}
 		if e = writePacket(c, 0x30, append(mqttString(topic), []byte(payload)...)); e != nil {
@@ -139,6 +144,22 @@ func mqttFixture(t *testing.T, opts *mqtt.ClientOptions, topic, payload string, 
 	case <-ctx.Done():
 		t.Fatal("broker did not observe connection")
 	}
+	if grant == 0x80 {
+		select {
+		case err := <-finished:
+			if err == nil {
+				t.Fatal("denied subscription returned success")
+			}
+		case <-ctx.Done():
+			t.Fatal("denied subscription did not fail promptly")
+		}
+		select {
+		case <-seen:
+			t.Fatal("denied subscription emitted telemetry")
+		default:
+		}
+		return
+	}
 	select {
 	case d := <-seen:
 		if len(d) == 0 {
@@ -165,7 +186,21 @@ func TestTLSMQTTSubscribeAndPublish(t *testing.T) {
 	}
 	var old map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(sampleTTN), &old)
-	mqttFixture(t, o, c.topic("meter-a"), string(old["result"]), func(ctx context.Context, o *mqtt.ClientOptions, emit func(string, map[string]any)) error {
+	mqttFixture(t, o, c.topic("meter-a"), string(old["result"]), 0, func(ctx context.Context, o *mqtt.ClientOptions, emit func(string, map[string]any)) error {
+		return streamMQTT(ctx, c, o, emit)
+	})
+}
+
+func TestDeniedMQTTSubscription(t *testing.T) {
+	c, e := parseLiveConfig(map[string]any{"mqtt_endpoint": "example.test:8883", "application_id": "app-a", "tenant_id": "ttn", "api_key": "synthetic", "device_ids": "meter-a"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	o, e := liveOptions(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	mqttFixture(t, o, c.topic("meter-a"), "", 0x80, func(ctx context.Context, o *mqtt.ClientOptions, emit func(string, map[string]any)) error {
 		return streamMQTT(ctx, c, o, emit)
 	})
 }
